@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../core/app_design_system.dart';
+import '../core/tarifa_qr.dart';
 import '../mock/mock_api.dart';
 import '../widgets/ancho_maximo.dart';
 
@@ -34,6 +35,12 @@ class _CobrarMesaScreenState extends State<CobrarMesaScreen> {
   final Map<String, TextEditingController> _montos = {};
   bool _cobrando = false;
   bool _intento  = false;
+  bool _conTarifa = false; // «Añadir 1,5 %» para pagos con QR
+
+  /// Lo que hay que cobrarle al cliente (con la tarifa QR si está activa).
+  /// La venta se registra siempre por widget.total.
+  double get _totalCobro =>
+      _conTarifa ? totalConTarifaQr(widget.total) : widget.total;
 
   @override
   void dispose() {
@@ -70,10 +77,10 @@ class _CobrarMesaScreenState extends State<CobrarMesaScreen> {
     return suma;
   }
 
-  double get _restante => widget.total - _sumaIngresada;
+  double get _restante => _totalCobro - _sumaIngresada;
 
   /// Cambio a devolver al cliente (cuando paga de más).
-  double get _cambio => _sumaIngresada - widget.total;
+  double get _cambio => _sumaIngresada - _totalCobro;
 
   /// Pagos "normalizados" a la caja: recorta el exceso para que la suma sea
   /// exactamente el total de la cuenta. Recorre los métodos en orden y a cada
@@ -127,7 +134,7 @@ class _CobrarMesaScreenState extends State<CobrarMesaScreen> {
           children: [
             _LineaResumen(
                 label: 'Total de la cuenta',
-                valor: _fmt.format(widget.total)),
+                valor: _fmt.format(_totalCobro)),
             const SizedBox(height: 8),
             _LineaResumen(
                 label: 'Pagó el cliente',
@@ -314,6 +321,33 @@ class _CobrarMesaScreenState extends State<CobrarMesaScreen> {
                             color: AppColors.naranjaAccion,
                             fontWeight: FontWeight.w700)),
                   ]),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilterChip(
+                      label: Text('Añadir $kTarifaQrTexto (pago con QR)'),
+                      selected: _conTarifa,
+                      onSelected: (v) => setState(() => _conTarifa = v),
+                    ),
+                  ),
+                  if (_conTarifa) ...[
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      Text('Cóbrale al cliente',
+                          style: AppTypography.titleMedium),
+                      const Spacer(),
+                      Text(_fmt.format(_totalCobro),
+                          style: AppTypography.titleLarge.copyWith(
+                              color: AppColors.azulTexto,
+                              fontWeight: FontWeight.w700)),
+                    ]),
+                    Text(
+                      'Incluye la tarifa de $kTarifaQrTexto '
+                      '(${_fmt.format(_totalCobro - widget.total)}). '
+                      'La venta se registra por ${_fmt.format(widget.total)}.',
+                      style: AppTypography.caption,
+                    ),
+                  ],
                   const SizedBox(height: 24),
 
                   // ── Métodos de pago ──────────────────────────────────────
@@ -365,7 +399,7 @@ class _CobrarMesaScreenState extends State<CobrarMesaScreen> {
 
           // ── Barra inferior: restante + botón cobrar ──────────────────────
           _BarraInferior(
-            total:        widget.total,
+            total:        _totalCobro,
             ingresado:    _sumaIngresada,
             restante:     _restante,
             puedeCobrar:  _puedeCobrar,
