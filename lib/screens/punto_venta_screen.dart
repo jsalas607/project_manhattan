@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../core/app_design_system.dart';
+import '../core/tarifa_qr.dart';
 import '../core/api_exception.dart';
 import '../mock/mock_api.dart';
 import '../widgets/scan_field.dart';
@@ -28,6 +29,7 @@ class _PuntoVentaScreenState extends State<PuntoVentaScreen> {
   late final List<String> _metodos;
   late String _metodo;
   bool _cobrando = false;
+  bool _conTarifa = false; // «Añadir 1,5 %» para pagos con QR
   String? _ultimaVenta; // resumen de la venta anterior, para el cajero
 
   @override
@@ -48,6 +50,8 @@ class _PuntoVentaScreenState extends State<PuntoVentaScreen> {
   bool get _esEfectivo => _metodo.toLowerCase().contains('efectivo');
   double get _recibido => double.tryParse(_recibidoCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
   double get _cambio => _recibido - _total;
+  bool get _tarifaActiva => _conTarifa && !_esEfectivo;
+  double get _aCobrar => _tarifaActiva ? totalConTarifaQr(_total) : _total;
 
   void _agregar(Producto p) {
     setState(() {
@@ -81,6 +85,9 @@ class _PuntoVentaScreenState extends State<PuntoVentaScreen> {
     try {
       await StockApi.venderMostrador(widget.restaurant.id, lineas: _lineas, metodoPago: _metodo);
       final resumen = StringBuffer('Venta de ${_fmt.format(_total)} en $_metodo');
+      if (_tarifaActiva) {
+        resumen.write(' · cobrado con tarifa: ${_fmt.format(_aCobrar)}');
+      }
       if (_esEfectivo && _recibidoCtrl.text.isNotEmpty) {
         resumen.write(' · cambio ${_fmt.format(_cambio)}');
       }
@@ -88,6 +95,7 @@ class _PuntoVentaScreenState extends State<PuntoVentaScreen> {
         _ultimaVenta = resumen.toString();
         _lineas.clear();
         _recibidoCtrl.clear();
+        _conTarifa = false;
       });
     } on ApiException catch (e) {
       _aviso(e.message);
@@ -192,6 +200,21 @@ class _PuntoVentaScreenState extends State<PuntoVentaScreen> {
                 ),
             ],
           ),
+          if (!_esEfectivo) ...[
+            const SizedBox(height: 12),
+            FilterChip(
+              label: Text('Añadir $kTarifaQrTexto (QR)'),
+              selected: _conTarifa,
+              onSelected: (v) {
+                setState(() => _conTarifa = v);
+                _scan.currentState?.enfocar();
+              },
+            ),
+            if (_tarifaActiva && _lineas.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              _CobroConTarifa(total: _total, aCobrar: _aCobrar, fmt: _fmt),
+            ],
+          ],
           if (_esEfectivo) ...[
             const SizedBox(height: 12),
             TextField(
@@ -321,6 +344,38 @@ class _Banner extends StatelessWidget {
         const Icon(Icons.check_circle, color: AppColors.verdeExito, size: 18),
         const SizedBox(width: 8),
         Expanded(child: Text(texto, style: AppTypography.bodyMedium)),
+      ],
+    ),
+  );
+}
+
+
+/// Lo que hay que cobrarle al cliente cuando paga con QR (total + tarifa).
+class _CobroConTarifa extends StatelessWidget {
+  const _CobroConTarifa({required this.total, required this.aCobrar, required this.fmt});
+
+  final double total;
+  final double aCobrar;
+  final NumberFormat fmt;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: AppColors.fondoOscuro,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: AppColors.azulTexto),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Cóbrale al cliente', style: AppTypography.caption),
+        Text(fmt.format(aCobrar), style: AppTypography.headlineLarge.copyWith(color: AppColors.azulTexto)),
+        Text(
+          'Total ${fmt.format(total)} + tarifa $kTarifaQrTexto (${fmt.format(aCobrar - total)}). '
+          'La venta se registra por ${fmt.format(total)}.',
+          style: AppTypography.caption,
+        ),
       ],
     ),
   );
